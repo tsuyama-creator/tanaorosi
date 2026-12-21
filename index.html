@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>車両棚卸システム</title>
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --ink:#1B2430; --ink2:#4A5563; --mute:#7C8592; --line:#DADDE2; --paper:#EEF0F2; --card:#fff;
+  --plate:#F7C600; --plate-d:#D9AE00;
+  --blue:#2B59C3; --green:#12875A; --orange:#DB7300; --red:#C8312B;
+  --st:var(--blue);
+  --r:12px;
+}
+body[data-status="成約"]{--st:var(--green)}
+body[data-status="出品"]{--st:var(--orange)}
+body[data-status="解体"]{--st:var(--red)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.5 "Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",Meiryo,sans-serif;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--plate);outline-offset:2px}
+.app{max-width:520px;margin:0 auto;min-height:100vh;background:var(--paper);padding-bottom:calc(76px + env(safe-area-inset-bottom))}
+
+/* header */
+.hd{position:sticky;top:0;z-index:20;background:var(--ink);color:#fff;display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:5px solid var(--st);transition:border-color .2s}
+.hd h1{margin:0;font-size:18px;font-weight:800;letter-spacing:.04em;flex:1}
+.count{display:flex;align-items:baseline;gap:4px;font-size:12px;color:#C9CED6}
+.count b{font-size:22px;color:#fff;font-variant-numeric:tabular-nums;line-height:1}
+
+.tab{padding:16px}
+.sec{margin-bottom:16px}
+.lbl{display:block;font-size:12px;font-weight:700;color:var(--ink2);margin:0 0 6px}
+h2{font-size:17px;margin:0 0 12px;font-weight:800}
+
+/* inputs */
+.in,select.in{width:100%;height:50px;padding:0 14px;border:1.5px solid var(--line);border-radius:10px;background:#fff;font-size:16px;outline:none;appearance:none;-webkit-appearance:none}
+select.in{font-weight:700;background-image:linear-gradient(45deg,transparent 50%,var(--ink2) 50%),linear-gradient(135deg,var(--ink2) 50%,transparent 50%);background-position:calc(100% - 20px) 22px,calc(100% - 15px) 22px;background-size:5px 5px;background-repeat:no-repeat;padding-right:36px}
+.in:focus{border-color:var(--ink)}
+.field{margin-bottom:12px}
+
+/* status segmented */
+.seg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg span{display:flex;align-items:center;justify-content:center;gap:6px;height:48px;border-radius:10px;background:#fff;border:1.5px solid var(--line);font-weight:800;font-size:15px;color:var(--ink2)}
+.seg span::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c)}
+.seg input:checked+span{background:var(--c);border-color:var(--c);color:#fff}
+.seg input:checked+span::before{background:#fff}
+.seg input:focus-visible+span{outline:3px solid var(--plate);outline-offset:2px}
+
+/* mode toggle */
+.mode{display:flex;background:#DFE2E6;border-radius:10px;padding:3px;margin-bottom:12px}
+.mode button{flex:1;height:38px;border-radius:8px;font-weight:700;font-size:14px;color:var(--ink2)}
+.mode button[aria-pressed="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(27,36,48,.15)}
+
+/* camera */
+.viewer{position:relative;aspect-ratio:4/3;background:var(--ink);border-radius:var(--r);overflow:hidden;margin-bottom:12px}
+/* iOS Safari/Chrome対策: display:none(hidden)を使わずopacityで表示切替する */
+.viewer video{width:100%;height:100%;object-fit:cover;display:block;opacity:0;transition:opacity .15s}
+.viewer.active video{opacity:1}
+.frame{position:absolute;inset:50% auto auto 50%;width:62%;aspect-ratio:1;transform:translate(-50%,-50%);pointer-events:none;opacity:0;transition:opacity .15s}
+.viewer.active .frame{opacity:1}
+.frame i{position:absolute;width:26px;height:26px;border:4px solid var(--plate)}
+.frame i:nth-child(1){top:0;left:0;border-right:0;border-bottom:0;border-radius:8px 0 0 0}
+.frame i:nth-child(2){top:0;right:0;border-left:0;border-bottom:0;border-radius:0 8px 0 0}
+.frame i:nth-child(3){bottom:0;left:0;border-right:0;border-top:0;border-radius:0 0 0 8px}
+.frame i:nth-child(4){bottom:0;right:0;border-left:0;border-top:0;border-radius:0 0 8px 0}
+.viewer.hit .frame i{border-color:#fff}
+.idle{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#AEB5BF;font-size:13px;padding:24px;line-height:1.6}
+.viewer.active .idle{display:none}
+.idle-err{color:#FCA5A5;font-weight:700;margin-top:8px;font-size:12px;word-break:break-word}
+
+/* buttons */
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:54px;border-radius:var(--r);font-weight:800;font-size:16px}
+.btn-main{background:var(--plate);color:var(--ink);box-shadow:inset 0 -3px 0 var(--plate-d)}
+.btn-main:active{transform:translateY(1px);box-shadow:none}
+.btn-dark{background:var(--ink);color:#fff}
+.btn-danger{background:var(--red);color:#fff}
+.btn-line{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+.btn-sm{height:40px;font-size:14px;border-radius:10px;width:auto;padding:0 16px}
+.btn:disabled{opacity:.45}
+
+/* plate chip */
+.plate{display:inline-block;background:var(--plate);color:var(--ink);border:2px solid var(--ink);border-radius:6px;font-weight:800;padding:1px 8px;font-variant-numeric:tabular-nums;letter-spacing:.03em;white-space:nowrap}
+.plate.none{background:#fff;color:var(--mute);border-color:var(--line)}
+
+/* recent */
+.rec-hd{display:flex;align-items:baseline;justify-content:space-between;margin:20px 0 8px}
+.rec-hd h2{margin:0}
+.rec-hd small{color:var(--mute);font-size:12px}
+.list{background:#fff;border-radius:var(--r);border:1px solid var(--line);overflow:hidden}
+.row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row .tx{flex:1;min-width:0;font-size:13px;line-height:1.35}
+.row .tx div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .tx .sub{color:var(--mute);font-size:12px}
+.pill{font-size:11px;font-weight:800;color:#fff;background:var(--c);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.state{font-size:12px;font-weight:700;white-space:nowrap;color:var(--mute)}
+.state.ok{color:var(--green)}
+.state.ng{color:var(--red)}
+.empty{padding:20px;text-align:center;color:var(--mute);font-size:13px}
+
+/* panel */
+.panel{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:16px}
+
+/* qr grid */
+.qgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.qcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px 6px 8px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0}
+.qcard img{width:100%;aspect-ratio:1;image-rendering:pixelated;background:#F4F5F6;border-radius:4px}
+.qcard span{font-size:12px;font-weight:800;font-variant-numeric:tabular-nums;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.qcard small{font-size:10px;color:var(--mute);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:16px 0 10px}
+.bar b{font-size:15px}
+
+.single{display:flex;flex-direction:column;align-items:center;gap:12px;margin-top:16px}
+.single button img{width:200px;height:200px;image-rendering:pixelated;border:1px solid var(--line);border-radius:8px;display:block}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px;width:100%}
+.kv dt{color:var(--mute);font-size:12px;padding-top:2px}
+.kv dd{margin:0;font-weight:700;word-break:break-all}
+
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;border:2px dashed #B9C0C9;border-radius:var(--r);background:#fff;padding:28px 16px;text-align:center;cursor:pointer}
+.drop b{font-size:16px}
+.drop small{color:var(--mute);font-size:12px}
+.drop input{position:absolute;opacity:0;width:1px;height:1px}
+
+.pend{background:#fff;border:1px solid var(--line);border-left:5px solid var(--plate);border-radius:10px;padding:12px;margin-bottom:10px}
+.pend-hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-weight:800;font-size:14px;word-break:break-all}
+.pend-hd button{width:36px;height:36px;border-radius:8px;color:var(--mute);font-size:18px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+.g2 .in{height:44px;font-size:15px}
+.addrow{display:flex;gap:8px}
+.addrow .in{flex:1}
+
+/* bottom nav */
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav div{max-width:520px;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr)}
+.nav button{height:64px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:11px;font-weight:700;color:var(--mute)}
+.nav svg{width:24px;height:24px;padding:2px 12px;box-sizing:content-box;border-radius:999px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nav button[aria-current="page"]{color:var(--ink)}
+.nav button[aria-current="page"] svg{background:var(--plate)}
+
+/* sheet / modal */
+.ov{position:fixed;inset:0;z-index:50;background:rgba(27,36,48,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#fff;width:100%;max-width:520px;border-radius:18px 18px 0 0;padding:20px 16px calc(16px + env(safe-area-inset-bottom));animation:up .18s ease-out}
+.ov.center{align-items:center;padding:16px}
+.ov.center .sheet{border-radius:18px;padding-bottom:16px;max-width:380px}
+@keyframes up{from{transform:translateY(24px);opacity:0}}
+.big-plate{font-size:34px;padding:4px 16px;border-width:3px;border-radius:8px}
+.cf-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.cf-meta{display:flex;gap:6px;align-items:center;font-size:13px;font-weight:700;color:var(--ink2)}
+.warn{background:#FFF4D6;border:1px solid #F0D27A;color:#6B5200;border-radius:10px;padding:10px 12px;font-size:13px;font-weight:700;margin-bottom:12px}
+.acts{display:grid;grid-template-columns:1fr 2fr;gap:10px;margin-top:16px}
+.acts-eq{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:16px}
+.large-img{width:min(280px,70vw);aspect-ratio:1;image-rendering:pixelated;display:block;margin:0 auto 12px}
+
+/* toast */
+.toast{position:fixed;left:50%;top:12px;z-index:70;transform:translate(-50%,-140%);background:var(--ink);color:#fff;font-weight:700;font-size:14px;padding:10px 16px;border-radius:999px;max-width:calc(100% - 32px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;box-shadow:0 6px 20px rgba(27,36,48,.25);transition:transform .2s;pointer-events:none}
+.toast.show{transform:translate(-50%,0)}
+.toast.ok::before{content:"✓ ";color:var(--plate)}
+.toast.err{background:var(--red)}
+
+#print-area{display:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media print{
+  .app,.nav,.ov,.toast{display:none!important}
+  body{background:#fff}
+  #print-area{display:block}
+  .qr-item{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;page-break-after:always;break-after:page}
+  .qr-item:last-child{page-break-after:auto;break-after:auto}
+  .qr-item img{width:400px;height:400px;image-rendering:pixelated}
+  .qr-text-box{font-size:2.8rem;line-height:1.4;width:85%;text-align:left;font-family:monospace;font-weight:700;margin-top:40px;color:#000}
+}
+</style>
+</head>
+<body data-status="在庫">
+
+<!-- GASとの通信（google.script.run と同じ書き方で使えるようにする） -->
+<script>
+// ▼ GASを「ウェブアプリ」としてデプロイしたURL（/exec で終わるもの）を貼る
+const API_URL = 'https://script.google.com/macros/s/ここにデプロイID/exec';
+const API_FNS = ['getStores','getPendingList','saveToSheet','savePendingChassis','updatePendingRow','deletePendingRow'];
+function apiKey(){
+  let k = localStorage.getItem('tana-key');
+  if (!k) { k = (prompt('合言葉を入力してください') || '').trim(); if (k) localStorage.setItem('tana-key', k); }
+  return k || '';
+}
+function apiCall(fn, args){
+  return fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, key: apiKey() }) })
+    .then(r => r.json())
+    .then(j => {
+      if (j.ok) return j.result;
+      if (j.error === 'BAD_KEY') { localStorage.removeItem('tana-key'); throw new Error('合言葉が違います。もう一度操作してください'); }
+      throw new Error(j.error);
+    });
+}
+window.google = { script: { run: (function mk(s, f){
+  const o = { withSuccessHandler: cb => mk(cb, f), withFailureHandler: cb => mk(s, cb) };
+  API_FNS.forEach(m => o[m] = (...a) => { apiCall(m, a).then(r => s && s(r), e => f && f(e.message || e)); });
+  return o;
+})() } };
+</script>
+
+<div class="app">
+  <header class="hd">
+    <h1>車両棚卸</h1>
+    <div class="count">今回<b id="count">0</b>台</div>
+  </header>
+
+  <!-- スキャン -->
+  <section id="tab-scan" class="tab">
+    <div class="sec">
+      <label class="lbl" for="select-store">店舗</label>
+      <select id="select-store" class="in">
+        <option value="">店舗を選択してください</option>
+      </select>
+    </div>
+    <div class="sec">
+      <span class="lbl">車両状態</span>
+      <div class="seg" role="radiogroup" aria-label="車両状態">
+        <label style="--c:var(--blue)"><input type="radio" name="status" value="在庫" checked><span>在庫</span></label>
+        <label style="--c:var(--green)"><input type="radio" name="status" value="成約"><span>成約</span></label>
+        <label style="--c:var(--orange)"><input type="radio" name="status" value="出品"><span>出品</span></label>
+        <label style="--c:var(--red)"><input type="radio" name="status" value="解体"><span>解体</span></label>
+      </div>
+    </div>
+
+    <div class="mode">
+      <button id="btn-mode-qr" aria-pressed="true" onclick="setInputMode('qr')">カメラで読む</button>
+      <button id="btn-mode-manual" aria-pressed="false" onclick="setInputMode('manual')">手入力</button>
+    </div>
+
+    <div id="view-qr">
+      <div class="viewer" id="viewer">
+        <!-- iOS Safari/Chrome対策: hiddenを付けず、autoplay playsinline webkit-playsinline mutedを付与 -->
+        <video id="video" autoplay playsinline webkit-playsinline muted></video>
+        <div class="frame" id="frame"><i></i><i></i><i></i><i></i></div>
+        <div class="idle" id="idle">
+          <div>「スキャン開始」でカメラが起動します。<br>保存後もカメラはそのまま次の車両を読めます。</div>
+          <div id="cam-err" class="idle-err" hidden></div>
+        </div>
+      </div>
+      <button id="btn-scan" class="btn btn-main" onclick="toggleScan()">スキャン開始</button>
+    </div>
+
+    <div id="view-manual" class="panel" hidden>
+      <div class="field"><label class="lbl" for="manual-manage">管理番号 または 車種名</label><input id="manual-manage" class="in" placeholder="12-0123 / ﾜｺﾞﾝR" autocomplete="off"></div>
+      <div class="field"><label class="lbl" for="manual-info">車体番号</label><input id="manual-info" class="in" placeholder="JF5-1234567" autocomplete="off" autocapitalize="characters"></div>
+      <button class="btn btn-main" onclick="saveManual()">確認へ進む</button>
+    </div>
+
+    <div class="rec-hd"><h2>今回の記録</h2><small id="rec-date"></small></div>
+    <div class="list" id="rec-list"></div>
+  </section>
+
+  <!-- QR作成（個別） -->
+  <section id="tab-create" class="tab" hidden>
+    <h2>QRを1枚作成</h2>
+    <div class="panel">
+      <div class="field"><label class="lbl" for="input-manage">管理番号</label><input id="input-manage" class="in" placeholder="12-0123" autocomplete="off" inputmode="numeric"></div>
+      <div class="field"><label class="lbl" for="input-model">車種名</label><input id="input-model" class="in" placeholder="ﾜｺﾞﾝR" autocomplete="off"></div>
+      <div class="field"><label class="lbl" for="input-frame">車体番号</label><input id="input-frame" class="in" placeholder="JF5-1234567" autocomplete="off" autocapitalize="characters"></div>
+      <button class="btn btn-dark" onclick="generateQR()">QRを作成</button>
+    </div>
+    <div id="qr-preview" class="single" hidden>
+      <button onclick="openLarge(currentQR)" aria-label="QRを拡大"><img id="qr-img" alt=""></button>
+      <dl class="kv" id="qr-kv"></dl>
+      <button class="btn btn-main" onclick="printItems([currentQR])">印刷する</button>
+    </div>
+  </section>
+
+  <!-- CSV一括 -->
+  <section id="tab-batch" class="tab" hidden>
+    <h2>CSVからまとめて作成</h2>
+    <label class="drop">
+      <input type="file" id="csv-file" accept=".csv" onchange="processCsv()">
+      <b>CSVファイルを選ぶ</b>
+      <small>「仕入№」「車台№/フル型式」「車名」の列が必要です</small>
+    </label>
+    <div id="batch-results" hidden>
+      <div class="bar"><b id="batch-count"></b><button class="btn btn-main btn-sm" onclick="printItems(batchItems)">すべて印刷</button></div>
+      <div class="qgrid" id="batch-grid"></div>
+    </div>
+  </section>
+
+  <!-- QR作成リスト -->
+  <section id="tab-shared" class="tab" hidden>
+    <div class="bar" style="margin-top:0"><h2 style="margin:0">QR作成リスト</h2><button class="btn btn-line btn-sm" onclick="refreshPending()">更新</button></div>
+    <div class="panel sec">
+      <label class="lbl" for="list-chassis-input">車体番号を追加</label>
+      <div class="addrow">
+        <input id="list-chassis-input" class="in" placeholder="JF5-1234567" autocomplete="off" autocapitalize="characters" enterkeyhint="done">
+        <button class="btn btn-dark btn-sm" style="height:50px" onclick="saveFromListTab()">追加</button>
+      </div>
+    </div>
+    <h2 style="font-size:15px">入力待ち</h2>
+    <div id="shared-list-content"><div class="empty">読み込み中…</div></div>
+    <div id="shared-done" hidden>
+      <div class="bar"><b id="done-count"></b><button class="btn btn-main btn-sm" onclick="printItems(doneItems)">すべて印刷</button></div>
+      <div class="qgrid" id="done-grid"></div>
+    </div>
+  </section>
+</div>
+
+<nav class="nav" aria-label="メニュー"><div>
+  <button data-tab="scan" aria-current="page" onclick="showTab('scan')"><svg viewBox="0 0 24 24"><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M7 12h10"/></svg>スキャン</button>
+  <button data-tab="create" onclick="showTab('create')"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v.01M14 21h7v-4"/></svg>QR作成</button>
+  <button data-tab="batch" onclick="showTab('batch')"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h8"/></svg>CSV一括</button>
+  <button data-tab="shared" onclick="showTab('shared')"><svg viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg>作成リスト</button>
+</div></nav>
+
+<!-- 保存確認 -->
+<div class="ov" id="confirm-modal" hidden onclick="if(event.target===this)closeConfirm()">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="cf-title">
+    <div class="cf-top">
+      <span id="cf-plate" class="plate big-plate"></span>
+      <div class="cf-meta"><span id="cf-store"></span><span id="cf-status" class="pill"></span></div>
+    </div>
+    <div id="cf-warn" class="warn" hidden></div>
+    <dl class="kv">
+      <dt>車種名</dt><dd id="modal-model"></dd>
+      <dt>車体番号</dt><dd id="modal-frame"></dd>
+    </dl>
+    <span id="cf-title" hidden>内容の確認</span>
+    <div class="acts">
+      <button class="btn btn-line" onclick="closeConfirm()">戻る</button>
+      <button class="btn btn-main" id="btn-save" onclick="confirmAndSave()">保存する</button>
+    </div>
+  </div>
+</div>
+
+<!-- 削除確認（confirm()の代替モーダル） -->
+<div class="ov center" id="delete-modal" hidden onclick="if(event.target===this)closeDeleteModal()">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="削除確認">
+    <h2 style="margin-bottom:8px">リストから削除</h2>
+    <p id="delete-msg" style="margin:0;font-size:14px;color:var(--ink2)">この車両をリストから削除しますか？</p>
+    <div class="acts-eq">
+      <button class="btn btn-line" onclick="closeDeleteModal()">キャンセル</button>
+      <button class="btn btn-danger" onclick="executeDeleteRow()">削除する</button>
+    </div>
+  </div>
+</div>
+
+<!-- 拡大 -->
+<div class="ov center" id="large-qr-modal" hidden onclick="if(event.target===this)closeLarge()">
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="QR拡大表示">
+    <img id="large-img" class="large-img" alt="">
+    <dl class="kv" id="large-kv"></dl>
+    <button class="btn btn-dark" style="margin-top:16px" onclick="closeLarge()">閉じる</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div id="print-area"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} }
+};
+const STATUS_COLOR = {'在庫':'var(--blue)','成約':'var(--green)','出品':'var(--orange)','解体':'var(--red)'};
+const isManage = s => /^\d{2}-\d{4}$/.test(s);
+const trim = s => s ? String(s).trim() : '';
+
+/* ---------- トースト ---------- */
+let toastTimer;
+function toast(msg, type){
+  const t = $('toast'); t.textContent = msg; t.className = 'toast show ' + (type || 'ok');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = 'toast', 3000);
+}
+
+/* ---------- タブ ---------- */
+function showTab(tab){
+  document.querySelectorAll('.tab').forEach(el => el.hidden = el.id !== 'tab-' + tab);
+  document.querySelectorAll('.nav button').forEach(b => b.setAttribute('aria-current', b.dataset.tab === tab ? 'page' : 'false'));
+  if (tab !== 'scan') stopScan();
+  if (tab === 'shared') refreshPending();
+  window.scrollTo(0, 0);
+}
+function setInputMode(mode){
+  $('view-qr').hidden = mode !== 'qr';
+  $('view-manual').hidden = mode === 'qr';
+  $('btn-mode-qr').setAttribute('aria-pressed', mode === 'qr');
+  $('btn-mode-manual').setAttribute('aria-pressed', mode !== 'qr');
+  if (mode === 'manual') { stopScan(); $('manual-manage').focus(); }
+}
+
+/* ---------- 店舗・状態（前回値を記憶） ---------- */
+const storeSel = $('select-store');
+(function(){
+  const s = LS.get('store', '');
+  google.script.run.withSuccessHandler(list => {
+    (list || []).forEach(v => storeSel.add(new Option(v, v)));
+    if (s && [...storeSel.options].some(o => o.value === s)) storeSel.value = s;
+  }).withFailureHandler(err => toast('店舗を読み込めません：' + err, 'err')).getStores();
+  storeSel.addEventListener('change', () => LS.set('store', storeSel.value));
+  document.querySelectorAll('input[name=status]').forEach(r => r.addEventListener('change', () => document.body.dataset.status = r.value));
+})();
+const getStatus = () => document.querySelector('input[name=status]:checked').value;
+function requireStore(){
+  if (storeSel.value) return true;
+  toast('先に店舗を選んでください', 'err'); storeSel.focus(); return false;
+}
+
+/* ---------- 今回の記録（端末内に当日分を保持） ---------- */
+const today = new Date().toLocaleDateString('ja-JP');
+let sess = LS.get('tana-sess', null);
+if (!sess || sess.d !== today) sess = { d: today, items: [] };
+sess.items.forEach(i => { if (i.st === 'saving') i.st = 'unk'; });
+function saveSess(){ if (sess.items.length > 300) sess.items.length = 300; LS.set('tana-sess', sess); }
+function renderSess(){
+  $('count').textContent = sess.items.filter(i => i.st === 'ok' || i.st === 'saving').length;
+  $('rec-date').textContent = today;
+  const el = $('rec-list');
+  if (!sess.items.length) { el.innerHTML = '<div class="empty">まだ記録はありません。読み取った車両がここに並びます。</div>'; return; }
+  el.innerHTML = sess.items.map((i, n) => {
+    const st = i.st === 'ok' ? '<span class="state ok">保存済</span>'
+      : i.st === 'saving' ? '<span class="state">送信中…</span>'
+      : `<button class="btn btn-line btn-sm" style="height:32px;padding:0 10px;color:var(--red)" onclick="retrySave(${n})">${i.st === 'unk' ? '未確認・再送' : '再送'}</button>`;
+    return `<div class="row">
+      <span class="plate${i.m ? '' : ' none'}">${esc(i.m || '番号なし')}</span>
+      <div class="tx"><div>${esc(i.mo || '—')}</div><div class="sub">${esc(i.t)}　${esc(i.f || '')}</div></div>
+      <span class="pill" style="--c:${STATUS_COLOR[i.status] || 'var(--ink2)'}">${esc(i.status)}</span>${st}</div>`;
+  }).join('');
+}
+
+/* ---------- 保存確認 ---------- */
+let pendingData = null;
+function openConfirmModal(manage, frame, model){
+  if (!requireStore()) return;
+  manage = trim(manage); frame = trim(frame); model = trim(model);
+  pendingData = { m: manage, f: frame, mo: model, store: storeSel.value, status: getStatus() };
+  const p = $('cf-plate'); p.textContent = manage || '番号なし'; p.className = 'plate big-plate' + (manage ? '' : ' none');
+  $('modal-model').textContent = model || '（なし）';
+  $('modal-frame').textContent = frame || '（なし）';
+  $('cf-store').textContent = pendingData.store;
+  const s = $('cf-status'); s.textContent = pendingData.status; s.style.setProperty('--c', STATUS_COLOR[pendingData.status]);
+  const dup = sess.items.find(i => i.st !== 'ng' && ((manage && i.m === manage) || (frame && i.f === frame)));
+  $('cf-warn').hidden = !dup;
+  if (dup) $('cf-warn').textContent = `この車両は ${dup.t} に「${dup.status}」で記録済みです。もう一度保存しますか？`;
+  scanPaused = true;
+  $('confirm-modal').hidden = false;
+  $('btn-save').focus();
+}
+function closeConfirm(){
+  $('confirm-modal').hidden = true; pendingData = null;
+  lastHit.t = Date.now(); scanPaused = false;
+}
+function confirmAndSave(){
+  if (!pendingData) return;
+  const d = new Date();
+  const item = Object.assign({}, pendingData, { st: 'saving', t: ('0'+d.getHours()).slice(-2) + ':' + ('0'+d.getMinutes()).slice(-2) });
+  closeConfirm();
+  $('manual-manage').value = ''; $('manual-info').value = '';
+  sess.items.unshift(item); saveSess(); renderSess();
+  sendItem(item);
+}
+function sendItem(item){
+  item.st = 'saving'; renderSess();
+  google.script.run
+    .withSuccessHandler(() => { item.st = 'ok'; saveSess(); renderSess(); toast((item.m || item.mo || item.f) + ' を保存しました'); })
+    .withFailureHandler(err => { item.st = 'ng'; saveSess(); renderSess(); toast('保存できませんでした。記録の「再送」を押してください', 'err'); console.error(err); })
+    .saveToSheet(String(item.m || ''), String(item.f || ''), String(item.mo || ''), String(item.store || ''), String(item.status || ''));
+}
+function retrySave(n){ const i = sess.items[n]; if (i) sendItem(i); }
+
+function saveManual(){
+  const mVal = trim($('manual-manage').value), fVal = trim($('manual-info').value);
+  if (!mVal && !fVal) { toast('管理番号か車体番号を入力してください', 'err'); return; }
+  if (isManage(mVal)) openConfirmModal(mVal, fVal, ''); else openConfirmModal('', fVal, mVal);
+}
+['manual-manage','manual-info'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') saveManual(); }));
+
+/* ---------- QR 読み取り（Safari / Chrome 安定起動版） ---------- */
+const video = $('video');
+const viewer = $('viewer');
+const camErr = $('cam-err');
+const work = document.createElement('canvas');
+const wctx = work.getContext('2d', { willReadFrequently: true });
+let stream = null, scanning = false, scanPaused = false, lastTick = 0, rafId = 0;
+const lastHit = { s: '', t: 0 };
+let audioCtx = null;
+
+function showCamError(msg){
+  camErr.textContent = msg;
+  camErr.hidden = false;
+  toast(msg, 'err');
+}
+
+function toggleScan(){ scanning ? stopScan() : startScan(); }
+
+async function getCameraStream(){
+  // 段階的に制約を緩めて取得を試みる（端末ごとの解像度・カメラ指定エラー対策）
+  const constraintsList = [
+    { video: { facingMode: { ideal: 'environment' } }, audio: false },
+    { video: { facingMode: 'environment' }, audio: false },
+    { video: true, audio: false }
+  ];
+  let lastErr = null;
+  for (const constraints of constraintsList) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (e) {
+      lastErr = e;
+      // ユーザーによる権限拒否の場合はリトライせずそのままエラーを返す
+      if (e && (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError')) {
+        throw e;
+      }
+    }
+  }
+  throw lastErr;
+}
+
+async function startScan(){
+  if (!requireStore()) return;
+  camErr.hidden = true;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    showCamError('このブラウザではカメラを利用できません（SafariまたはChromeで開いてください）');
+    return;
+  }
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+  } catch(e) {}
+
+  const btn = $('btn-scan');
+  btn.disabled = true;
+  btn.textContent = 'カメラ起動中…';
+
+  try {
+    const s = await getCameraStream();
+    stream = s;
+
+    // iOS Safari / Chrome 対策: 再生前に属性を確実にセットし、ストリームを接続
+    video.setAttribute('playsinline', '');
+    video.setAttribute('webkit-playsinline', '');
+    video.muted = true;
+    video.srcObject = s;
+
+    // 要素を表示状態（opacity: 1）にしてから再生を試みる
+    viewer.classList.add('active');
+
+    // play() がエラーになってもストリームを止めず、loadedmetadata後に再試行する
+    try {
+      await video.play();
+    } catch (playErr) {
+      console.warn('video.play() 1回目失敗、メタデータ読込後に再試行:', playErr);
+      video.addEventListener('loadedmetadata', () => { video.play().catch(() => {}); }, { once: true });
+    }
+
+    scanning = true;
+    scanPaused = false;
+    btn.disabled = false;
+    btn.textContent = 'スキャン停止';
+    btn.className = 'btn btn-dark';
+    rafId = requestAnimationFrame(tick);
+  } catch (err) {
+    console.error('Camera start error:', err);
+    stopScan();
+    btn.disabled = false;
+    let msg = 'カメラを起動できませんでした';
+    if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+      msg = 'カメラの使用が拒否されています。ブラウザの設定からカメラを「許可」してください';
+    } else if (err && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+      msg = 'カメラが見つかりません';
+    } else if (err && (err.name === 'NotReadableError' || err.name === 'TrackStartError')) {
+      msg = '他のアプリがカメラを使用中です。閉じてからやり直してください';
+    } else if (err && err.message) {
+      msg = 'カメラ起動エラー: ' + err.name + ' (' + err.message + ')';
+    }
+    showCamError(msg);
+  }
+}
+
+function stopScan(){
+  scanning = false;
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  try { video.pause(); } catch(e) {}
+  video.srcObject = null;
+  viewer.classList.remove('active');
+  const b = $('btn-scan');
+  b.disabled = false;
+  b.textContent = 'スキャン開始';
+  b.className = 'btn btn-main';
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
+
+function tick(ts){
+  if (!scanning) return;
+  rafId = requestAnimationFrame(tick);
+  if (scanPaused || ts - lastTick < 120 || video.readyState < 2 || typeof jsQR === 'undefined') return;
+  lastTick = ts;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) return;
+  const side = Math.min(vw, vh) * 0.9, sx = (vw - side) / 2, sy = (vh - side) / 2;
+  const D = Math.min(480, Math.round(side));
+  if (work.width !== D) { work.width = D; work.height = D; }
+  wctx.drawImage(video, sx, sy, side, side, 0, 0, D, D);
+  const img = wctx.getImageData(0, 0, D, D);
+  const code = jsQR(img.data, D, D, { inversionAttempts: 'dontInvert' });
+  if (!code) return;
+  const s = decodeQR(code);
+  if (!s || s.indexOf('|') < 0) return;
+  if (s === lastHit.s && Date.now() - lastHit.t < 3000) return;
+  lastHit.s = s; lastHit.t = Date.now();
+  feedback();
+  const p = s.split('|');
+  openConfirmModal(p[0], p[1], p[2] || '');
+}
+function feedback(){
+  if (navigator.vibrate) navigator.vibrate(60);
+  viewer.classList.add('hit'); setTimeout(() => viewer.classList.remove('hit'), 300);
+  if (audioCtx) { try { const o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 1500; g.gain.value = 0.08; o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.08); } catch(e) {} }
+}
+
+/* QRの中身を復元する。
+   このアプリのQR（qrcode.min.js 1.0.0）は内部バッファの再利用バグで余分なバイトが混入する。
+   旧アプリの二重UTF-8ラベルも、そうでないラベルも、生成手順を逆算して元の文字列に戻す。 */
+function decodeQR(code){
+  let b = [];
+  if (code.chunks && code.chunks.length) {
+    code.chunks.forEach(c => {
+      if (c.bytes) for (let i = 0; i < c.bytes.length; i++) b.push(c.bytes[i]);
+      else if (c.text) for (let j = 0; j < c.text.length; j++) b.push(c.text.charCodeAt(j) & 255);
+    });
+  } else if (code.binaryData) b = Array.from(code.binaryData);
+  if (!b.length) return code.data || '';
+  let s;
+  if (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) {
+    // qrcode.min.js の内部バッファ再利用バグを逆算
+    let L = 1, i = 3; s = '';
+    while (i < b.length) {
+      const x = b[i], y = b[i + 1] & 0x3F, z = b[i + 2] & 0x3F, w = b[i + 3] & 0x3F;
+      let n, cp;
+      if (x >= 0xF0) { n = 4; cp = ((x & 0x07) << 18) | (y << 12) | (z << 6) | w; }
+      else if (x >= 0xE0) { n = 3; cp = ((x & 0x0F) << 12) | (y << 6) | z; }
+      else if (x >= 0xC0) { n = 2; cp = ((x & 0x1F) << 6) | y; }
+      else { n = 1; cp = x; }
+      if (i + n <= b.length) s += String.fromCodePoint(cp);
+      if (n > L) L = n;
+      i += L;
+    }
+  } else {
+    s = new TextDecoder('utf-8').decode(new Uint8Array(b));
+  }
+  s = s.replace(/^\uFEFF/, '');
+  // 二重にUTF-8化されたラベル（旧アプリで作成）はもう一段戻す
+  if (/[\u0080-\u00FF]/.test(s) && !/[^\u0000-\u00FF]/.test(s)) {
+    try { s = new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(s, c => c.charCodeAt(0))); } catch (e) {}
+  }
+  return s.replace(/^\uFEFF/, '');
+}
+
+/* ---------- QR 生成（従来と同じデータ形式・容量エラーなし） ---------- */
+function toUtf8(str){ if (!str) return ''; try { return unescape(encodeURIComponent(str)); } catch(e) { return str; } }
+let QRProto = null;
+function qrCanvas(text, px){
+  let m = null;
+  try {
+    if (!QRProto) QRProto = Object.getPrototypeOf(new QRCode(document.createElement('div'), { text: 'a', width: 8, height: 8 })._oQRCode);
+    for (let t = 1; t <= 40 && !m; t++) {
+      const q = Object.create(QRProto);
+      q.typeNumber = t; q.errorCorrectLevel = QRCode.CorrectLevel.L; q.modules = null; q.moduleCount = 0; q.dataCache = null; q.dataList = [];
+      try { q.addData(text); q.make(); m = q; } catch(e) {}
+    }
+  } catch(e) {}
+  if (!m) {
+    try { const d = document.createElement('div'); new QRCode(d, { text, width: px, height: px, correctLevel: QRCode.CorrectLevel.L }); return d.querySelector('canvas'); } catch(e) { return null; }
+  }
+  const n = m.getModuleCount(), qz = 4, tot = n + qz * 2, s = Math.max(1, Math.floor(px / tot));
+  const c = document.createElement('canvas'); c.width = c.height = tot * s;
+  const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let k = 0; k < n; k++) if (m.isDark(r, k)) x.fillRect((k + qz) * s, (r + qz) * s, s, s);
+  return c;
+}
+const qrCache = new Map();
+function qrURL(it){
+  const raw = `${it.m}|${it.f}|${it.mo}`;
+  if (!qrCache.has(raw)) { const c = qrCanvas(toUtf8(raw), 400); qrCache.set(raw, c ? c.toDataURL('image/png') : ''); }
+  return qrCache.get(raw);
+}
+const kv = it => `<dt>管理</dt><dd>${esc(it.m)}</dd><dt>車種</dt><dd>${esc(it.mo)}</dd><dt>車体</dt><dd>${esc(it.f)}</dd>`;
+
+function openLarge(it){
+  if (!it) return;
+  $('large-img').src = qrURL(it); $('large-kv').innerHTML = kv(it);
+  $('large-qr-modal').hidden = false;
+}
+function closeLarge(){ $('large-qr-modal').hidden = true; }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    closeLarge();
+    closeDeleteModal();
+    if (!$('confirm-modal').hidden) closeConfirm();
+  }
+});
+
+function renderGrid(el, items){
+  el.innerHTML = items.map((it, i) => `<button class="qcard" data-i="${i}"><img alt=""><span>${esc(it.m)}</span><small>${esc(it.mo)}</small></button>`).join('');
+  el.onclick = e => { const b = e.target.closest('.qcard'); if (b) openLarge(items[+b.dataset.i]); };
+  const imgs = el.querySelectorAll('img'); let i = 0;
+  (function step(){
+    const end = Math.min(i + 6, items.length);
+    for (; i < end; i++) imgs[i].src = qrURL(items[i]);
+    if (i < items.length) requestAnimationFrame(step);
+  })();
+}
+
+function printItems(items){
+  if (!items || !items.length) return;
+  const area = $('print-area');
+  area.innerHTML = items.map(it => `<div class="qr-item"><img src="${qrURL(it)}" alt=""><div class="qr-text-box">管理：${esc(it.m)}<br>車種：${esc(it.mo)}<br>車体：${esc(it.f)}</div></div>`).join('');
+  const imgs = [...area.querySelectorAll('img')];
+  Promise.all(imgs.map(im => im.decode ? im.decode().catch(() => {}) : null)).then(() => window.print());
+}
+
+/* 個別作成 */
+let currentQR = null;
+function generateQR(){
+  const m = trim($('input-manage').value), mo = trim($('input-model').value), f = trim($('input-frame').value);
+  if (!isManage(m)) { toast('管理番号は「12-0123」の形で入力してください', 'err'); $('input-manage').focus(); return; }
+  currentQR = { m, f, mo };
+  $('qr-img').src = qrURL(currentQR);
+  $('qr-kv').innerHTML = kv(currentQR);
+  $('qr-preview').hidden = false;
+}
+
+/* CSV一括 */
+let batchItems = [];
+function parseCsvLine(l){
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < l.length; i++) {
+    const c = l[i];
+    if (q) { if (c === '"') { if (l[i+1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true; else if (c === ',') { out.push(cur); cur = ''; } else cur += c;
+  }
+  out.push(cur); return out.map(s => s.trim());
+}
+function processCsv(){
+  const file = $('csv-file').files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = e => {
+    const lines = e.target.result.split(/\r?\n/).filter(l => l.trim());
+    if (!lines.length) { toast('CSVが空です', 'err'); return; }
+    const h = parseCsvLine(lines[0]);
+    const mI = h.indexOf('仕入№'), fI = h.indexOf('車台№/フル型式'), moI = h.indexOf('車名');
+    const miss = [['仕入№', mI], ['車台№/フル型式', fI], ['車名', moI]].filter(x => x[1] < 0).map(x => '「' + x[0] + '」');
+    if (miss.length) { toast('列 ' + miss.join('') + ' が見つかりません', 'err'); return; }
+    batchItems = [];
+    for (let i = 1; i < lines.length; i++) {
+      const c = parseCsvLine(lines[i]);
+      if (!c[fI]) continue;
+      batchItems.push({ m: c[mI] || '', f: c[fI], mo: c[moI] || '' });
+    }
+    $('batch-count').textContent = batchItems.length + '台を読み込みました';
+    $('batch-results').hidden = false;
+    renderGrid($('batch-grid'), batchItems);
+    $('csv-file').value = '';
+  };
+  r.readAsText(file, 'Shift-JIS');
+}
+
+/* QR作成リスト */
+let doneItems = [];
+let pendingDeleteRowIndex = null;
+
+function saveFromListTab(){
+  const el = $('list-chassis-input'), chassis = trim(el.value);
+  if (!chassis) { el.focus(); return; }
+  el.value = '';
+  google.script.run.withSuccessHandler(() => { toast(chassis + ' を追加しました'); refreshPending(); })
+    .withFailureHandler(err => toast('追加できませんでした：' + err, 'err'))
+    .savePendingChassis(String(chassis), '', '');
+}
+$('list-chassis-input').addEventListener('keydown', e => { if (e.key === 'Enter') saveFromListTab(); });
+function refreshPending(){
+  google.script.run.withSuccessHandler(renderSharedList)
+    .withFailureHandler(() => { $('shared-list-content').innerHTML = '<div class="empty">読み込めませんでした。「更新」を押してください。</div>'; })
+    .getPendingList();
+}
+function renderSharedList(vehicles){
+  vehicles = vehicles || [];
+  const pending = vehicles.filter(v => !v.manageNumber || !v.modelName);
+  doneItems = vehicles.filter(v => v.manageNumber && v.modelName).map(v => ({ m: String(v.manageNumber), f: String(v.chassisNumber), mo: String(v.modelName) }));
+  $('shared-list-content').innerHTML = pending.length ? pending.map(v => `
+    <div class="pend">
+      <div class="pend-hd"><span>${esc(v.chassisNumber)}</span><button onclick="deletePendingRow(${+v.rowIndex}, '${esc(v.chassisNumber)}')" aria-label="削除">✕</button></div>
+      <div class="g2">
+        <input id="edit-manage-${+v.rowIndex}" class="in" value="${esc(v.manageNumber || '')}" placeholder="管理番号" inputmode="numeric" autocomplete="off">
+        <input id="edit-model-${+v.rowIndex}" class="in" value="${esc(v.modelName || '')}" placeholder="車種名" autocomplete="off">
+      </div>
+      <button class="btn btn-dark btn-sm" style="width:100%" onclick="finalizePendingRow(${+v.rowIndex})">確定する</button>
+    </div>`).join('') : '<div class="empty">入力待ちの車両はありません。上の欄から車体番号を追加できます。</div>';
+  $('shared-done').hidden = !doneItems.length;
+  if (doneItems.length) { $('done-count').textContent = '確定済み ' + doneItems.length + '台'; renderGrid($('done-grid'), doneItems); }
+}
+function finalizePendingRow(rowIndex){
+  const manage = trim($('edit-manage-' + rowIndex).value), model = trim($('edit-model-' + rowIndex).value);
+  if (!isManage(manage)) { toast('管理番号は「12-0123」の形で入力してください', 'err'); return; }
+  if (!model) { toast('車種名を入力してください', 'err'); return; }
+  google.script.run.withSuccessHandler(() => { toast(manage + ' を確定しました'); refreshPending(); })
+    .withFailureHandler(err => toast('確定できませんでした：' + err, 'err'))
+    .updatePendingRow(rowIndex, manage, model);
+}
+function deletePendingRow(rowIndex, chassis){
+  pendingDeleteRowIndex = rowIndex;
+  $('delete-msg').textContent = (chassis ? `「${chassis}」を` : 'この車両を') + 'リストから削除しますか？';
+  $('delete-modal').hidden = false;
+}
+function closeDeleteModal(){
+  $('delete-modal').hidden = true;
+  pendingDeleteRowIndex = null;
+}
+function executeDeleteRow(){
+  if (pendingDeleteRowIndex == null) return;
+  const rowIndex = pendingDeleteRowIndex;
+  closeDeleteModal();
+  google.script.run.withSuccessHandler(() => { toast('削除しました'); refreshPending(); })
+    .withFailureHandler(err => toast('削除できませんでした：' + err, 'err'))
+    .deletePendingRow(rowIndex);
+}
+
+renderSess();
+</script>
+</body>
+</html>
