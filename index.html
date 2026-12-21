@@ -183,14 +183,30 @@ select.in{font-weight:700;background-image:linear-gradient(45deg,transparent 50%
 // ▼ GASを「ウェブアプリ」としてデプロイしたURL（/exec で終わるもの）を貼る
 const API_URL = 'https://script.google.com/macros/s/AKfycbwqF3eNi6HG1D8N2Gx9QIZO3ECQjC92ofF1A7Cp6P6-X5EJRTTYjJeKWQvFcyYsKpjYYg/exec';
 const API_FNS = ['getStores','getPendingList','saveToSheet','savePendingChassis','updatePendingRow','deletePendingRow'];
+// 合言葉（数字）を専用の入力画面で聞く。数字キーボードが出る
+let keyWait = null;
 function apiKey(){
-  let k = localStorage.getItem('tana-key');
-  if (!k) { k = (prompt('合言葉を入力してください') || '').trim(); if (k) localStorage.setItem('tana-key', k); }
-  return k || '';
+  const saved = localStorage.getItem('tana-key');
+  if (saved) return Promise.resolve(saved);
+  if (keyWait) return keyWait;
+  keyWait = new Promise(res => {
+    const m = document.getElementById('key-modal'), inp = document.getElementById('key-input');
+    inp.value = ''; m.hidden = false; setTimeout(() => inp.focus(), 50);
+    const done = () => {
+      const v = inp.value.replace(/\D/g, '');
+      if (!v) { inp.focus(); return; }
+      localStorage.setItem('tana-key', v); m.hidden = true; keyWait = null;
+      document.getElementById('key-ok').onclick = null; inp.onkeydown = null;
+      res(v);
+    };
+    document.getElementById('key-ok').onclick = done;
+    inp.onkeydown = e => { if (e.key === 'Enter') done(); };
+  });
+  return keyWait;
 }
 function apiCall(fn, args, retried){
   if (API_URL.indexOf('ここに') >= 0) return Promise.reject(new Error('index.html の API_URL がまだ書き換えられていません'));
-  return fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, key: apiKey() }) })
+  return apiKey().then(key => fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, key }) }))
     .catch(() => { throw new Error('GASにつながりません（API_URLが正しいか確認）'); })
     .then(r => r.text())
     .then(t => {
@@ -355,6 +371,16 @@ window.google = { script: { run: (function mk(s, f){
       <button class="btn btn-line" onclick="closeDeleteModal()">キャンセル</button>
       <button class="btn btn-danger" onclick="executeDeleteRow()">削除する</button>
     </div>
+  </div>
+</div>
+
+<!-- 合言葉入力（数字キーボード） -->
+<div class="ov center" id="key-modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-label="合言葉の入力">
+    <h2 style="margin-bottom:12px">合言葉を入力</h2>
+    <input id="key-input" class="in" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" maxlength="8"
+      oninput="this.value=this.value.replace(/\D/g,'')" style="text-align:center;font-size:28px;letter-spacing:.4em;-webkit-text-security:disc">
+    <button id="key-ok" class="btn btn-main" style="margin-top:12px">OK</button>
   </div>
 </div>
 
