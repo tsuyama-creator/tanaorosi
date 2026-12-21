@@ -648,11 +648,12 @@ function tick(ts){
   const code = jsQR(img.data, D, D, { inversionAttempts: 'dontInvert' });
   if (!code) return;
   const s = decodeQR(code);
-  if (!s || s.indexOf('|') < 0) return;
+  // 区切りは「|」（QR作成タブ）と「,」（プライスボード）の両方に対応
+  const p = s ? s.split(/[|,]/) : [];
+  if (p.length < 2) return;
   if (s === lastHit.s && Date.now() - lastHit.t < 3000) return;
   lastHit.s = s; lastHit.t = Date.now();
   feedback();
-  const p = s.split('|');
   openConfirmModal(p[0], p[1], p[2] || '');
 }
 function feedback(){
