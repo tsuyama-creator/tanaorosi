@@ -537,7 +537,7 @@ function toggleScan(){ scanning ? stopScan() : startScan(); }
 async function getCameraStream(){
   // 段階的に制約を緩めて取得を試みる（端末ごとの解像度・カメラ指定エラー対策）
   const constraintsList = [
-    { video: { facingMode: { ideal: 'environment' } }, audio: false },
+    { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
     { video: { facingMode: 'environment' }, audio: false },
     { video: true, audio: false }
   ];
@@ -575,6 +575,8 @@ async function startScan(){
   try {
     const s = await getCameraStream();
     stream = s;
+    // ピント合わせを自動（連続）にする（対応端末のみ）
+    try { const tr = s.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {}; if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) tr.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}); } catch (e) {}
 
     // iOS Safari / Chrome 対策: 再生前に属性を確実にセットし、ストリームを接続
     video.setAttribute('playsinline', '');
