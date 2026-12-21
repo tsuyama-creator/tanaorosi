@@ -188,12 +188,26 @@ function apiKey(){
   if (!k) { k = (prompt('合言葉を入力してください') || '').trim(); if (k) localStorage.setItem('tana-key', k); }
   return k || '';
 }
-function apiCall(fn, args){
+function apiCall(fn, args, retried){
+  if (API_URL.indexOf('ここに') >= 0) return Promise.reject(new Error('index.html の API_URL がまだ書き換えられていません'));
   return fetch(API_URL, { method: 'POST', body: JSON.stringify({ fn, args, key: apiKey() }) })
-    .then(r => r.json())
+    .catch(() => { throw new Error('GASにつながりません（API_URLが正しいか確認）'); })
+    .then(r => r.text())
+    .then(t => {
+      let j;
+      try { j = JSON.parse(t); } catch (e) {
+        if (/doPost/.test(t)) throw new Error('GASにapi.gsが入っていないか、追加後にデプロイし直していません');
+        throw new Error('GASのアクセスできるユーザーが「全員」になっていません');
+      }
+      return j;
+    })
     .then(j => {
       if (j.ok) return j.result;
-      if (j.error === 'BAD_KEY') { localStorage.removeItem('tana-key'); throw new Error('合言葉が違います。もう一度操作してください'); }
+      if (j.error === 'BAD_KEY') {
+        localStorage.removeItem('tana-key');
+        if (!retried) return apiCall(fn, args, true); // その場で合言葉を聞き直す
+        throw new Error('合言葉が違います。ページを再読み込みして入れ直してください');
+      }
       throw new Error(j.error);
     });
 }
